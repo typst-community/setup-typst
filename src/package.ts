@@ -69,10 +69,12 @@ function getPackageVersion(toml: string): string {
  * Downloads and caches the specified Typst preview package.
  * @param cachePackage Path to the Typst package to cache
  * @param executableName Name of the Typst executable
+ * @param compileArgs Additional arguments for Typst compilation
  */
 export async function cachePackages(
   cachePackage: string,
   executableName: string,
+  compileArgs = "",
 ) {
   if (!fs.existsSync(cachePackage)) {
     core.warning(
@@ -89,7 +91,11 @@ export async function cachePackages(
     core.info(`✅ Packages restored from cache.`);
   } else {
     core.debug(`Cache miss. Compiling Typst packages.`);
-    await exec.exec(executableName, ["compile", cachePackage]);
+    await exec.exec(executableName, [
+      "compile",
+      cachePackage,
+      ...compileArgs.split(/\s+/).filter(Boolean),
+    ]);
     try {
       let cacheId = await cache.saveCache([cacheDir], primaryKey);
       core.info(`✅ Cache saved successfully with key: ${primaryKey}.`);

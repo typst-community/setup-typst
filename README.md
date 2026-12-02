@@ -126,11 +126,14 @@ Both methods support the same configuration formats. Multiple input formats are 
 
 **`cache-dependency-path`:** Used to specify the path to a Typst file containing lines of `import` keyword.
 
+**`cache-compile-args`:** Additional arguments passed to `typst compile` when generating the package cache, such as `--features html`.
+
 ```yaml
 # Example workflow YAML file
 - uses: typst-community/setup-typst@v5
   with:
     cache-dependency-path: requirements.typ
+    cache-compile-args: "--features html"
 ```
 
 ```typst
