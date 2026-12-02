@@ -71,15 +71,17 @@ jobs:
         with:
           cache-dependency-path: test/basic/requirements.typ
           executable-name: typst-latest
+          cache-compile-args: '--features bundle,html --format bundle'
       - uses: ./
         with:
-          typst-version: v0.13
+          typst-version: v0.15.0
           cache-dependency-path: test/basic/requirements.typ
-          executable-name: typst-013
+          cache-compile-args: '--features bundle,html --format bundle'
+          executable-name: typst-0150
       - run: typst-latest --version
       - run: typst-latest compile test/basic/main.typ
-      - run: typst-013 --version
-      - run: typst-013 compile test/basic/main.typ
+      - run: typst-0150 --version
+      - run: typst-0150 compile test/basic/main.typ
   test-typst-versions:
     runs-on: ${{ matrix.os }}
     needs: [build, test-basic]

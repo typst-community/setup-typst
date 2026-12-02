@@ -279,7 +279,8 @@ if (versionsMap) {
 const typstMax = semver.maxSatisfying(tc.findAllVersions("typst"), "*");
 const cachePackage = core.getInput("cache-dependency-path");
 if (cachePackage) {
-  await cachePackages(cachePackage, `typst-${typstMax}`);
+  const cacheCompileArgs = core.getInput("cache-compile-args");
+  await cachePackages(cachePackage, `typst-${typstMax}`, cacheCompileArgs);
 }
 
 let zipPackages = (await parseInputToObject("zip-packages")) as Record<

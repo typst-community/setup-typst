@@ -1,1 +1,1 @@
-#import "@preview/example:0.1.0": *
+#import "@preview/haita:0.4.0"
