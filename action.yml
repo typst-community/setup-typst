@@ -46,7 +46,7 @@ inputs:
     description: "Used to specify the path to a Typst file containing lines of 'import' keyword."
     required: false
   cache-compile-args:
-    description: "Additional arguments passed to 'typst compile' when generating the package cache, such as '--features html'."
+    description: "Additional arguments passed to 'typst compile' when generating the package cache, such as '--features bundle,html --format bundle'."
     required: false
   zip-packages-file:
     description: "Used to specify a path to a configuration file (JSON, HJSON, YAML, TOML, XML, INI, or HCL) mapping package namespaces to required package information. The format is detected automatically from the file extension."
