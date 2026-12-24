@@ -26,6 +26,7 @@ const TYPST_PACKAGES_DIR = {
 
 const packagesLocalDir = path.join(TYPST_PACKAGES_DIR, "/local");
 const packagesPreviewDir = path.join(TYPST_PACKAGES_DIR, "/preview");
+const cacheKeyPrefix = `typst-${process.platform}-${process.arch}`;
 
 /**
  * Extracts the version of a package from its TOML file.
@@ -84,7 +85,7 @@ export async function cachePackages(
   }
   const cacheDir = TYPST_PACKAGES_DIR + "/preview";
   const hash = await hashFile(cachePackage);
-  const primaryKey = `typst-preview-packages-${hash}`;
+  const primaryKey = `${cacheKeyPrefix}-preview-packages-${hash}`;
   core.info(`Computed cache key: ${primaryKey}.`);
   const cacheKey = await cache.restoreCache([cacheDir], primaryKey);
   if (cacheKey != undefined) {
@@ -193,11 +194,16 @@ export async function downloadZipLocalPackages(
     core.debug("No ZIP @local packages, skipping download.");
     return;
   }
-  if (cacheLocalPackages) {
-    const hash = await hashJsonObject(zipPackages);
-    const primaryKey = `typst-local-packages-${hash}`;
-    core.info(`Computed cache key: ${primaryKey}.`);
-    const cacheKey = await cache.restoreCache([packagesLocalDir], primaryKey);
+  const hash = await hashJsonObject(zipPackages);
+  const localCacheKey = cacheLocalPackages
+    ? `${cacheKeyPrefix}-local-packages-${hash}`
+    : undefined;
+  if (localCacheKey) {
+    core.info(`Computed cache key: ${localCacheKey}.`);
+    const cacheKey = await cache.restoreCache(
+      [packagesLocalDir],
+      localCacheKey,
+    );
     if (cacheKey != undefined) {
       core.info(`✅ Local packages restored from cache.`);
       return;
@@ -223,12 +229,10 @@ export async function downloadZipLocalPackages(
       }
     }),
   );
-  if (cacheLocalPackages) {
+  if (localCacheKey) {
     try {
-      const hash = await hashJsonObject(zipPackages);
-      const primaryKey = `typst-local-packages-${hash}`;
-      let cacheId = await cache.saveCache([packagesLocalDir], primaryKey);
-      core.info(`✅ Cache saved successfully with key: ${primaryKey}.`);
+      const cacheId = await cache.saveCache([packagesLocalDir], localCacheKey);
+      core.info(`✅ Cache saved successfully with key: ${localCacheKey}.`);
       core.debug(`Cache ID: ${cacheId}`);
     } catch (error) {
       core.warning(`Failed to save cache: ${(error as Error).message}.`);
