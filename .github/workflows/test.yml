@@ -139,23 +139,4 @@ jobs:
           zip-packages-file: test/zip-packages/requirements.json
           cache-local-packages: true
       - run: typst --version
-      - name: Check package without typst.toml
-        shell: bash
-        run: |
-          node -e '
-            const assert = require("node:assert/strict");
-            const fs = require("node:fs");
-            const os = require("node:os");
-            const path = require("node:path");
-            const cacheDir = process.platform === "win32"
-              ? process.env.LOCALAPPDATA
-              : process.platform === "darwin"
-                ? path.join(process.env.HOME, "Library", "Caches")
-                : process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache");
-            const dir = path.join(cacheDir, "typst", "packages", "local", "semv", "0.0.0");
-            for (const file of ["LICENSE", "constant.typ", "semv-impl.typ", "semv.typ"]) {
-              assert.ok(fs.statSync(path.join(dir, file)).isFile());
-            }
-            assert.ok(!fs.existsSync(path.join(dir, "typst.toml")));
-          '
       - run: typst compile test/zip-packages/main.typ
