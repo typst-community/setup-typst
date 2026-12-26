@@ -175,7 +175,8 @@ Both methods support the same configuration formats. Multiple input formats are 
 >
 > - For links to download GitHub repositories, please refer to [_Downloading source code archives_].
 > - The supported namespaces are only `local` and `preview`.
-> - The SemVer versions of packages are read from its `typst.toml`.
+> - Package versions are read from `typst.toml`, unless overridden by the configuration.
+> - If an archive has no `typst.toml`, the action generates one using the configured package name and version (default `0.0.0`). The entrypoint is `<package-name>.typ` if present, otherwise `lib.typ`. If neither file exists, installation fails; provide your own manifest for other entrypoints.
 
 #### Token
 

@@ -8,6 +8,7 @@
   "local": {
     "glossarium": {
       "0.5.0": "https://github.com/typst-community/glossarium/archive/refs/heads/master.zip"
-    }
+    },
+    "semv": "https://github.com/yusancky/semv/archive/1b939e755dc0452ad200a6e2cb2f23999a28caec.zip"
   }
 }

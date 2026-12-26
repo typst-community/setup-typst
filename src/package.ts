@@ -10,7 +10,8 @@ import * as tc from "@actions/tool-cache";
 import * as toml from "smol-toml";
 
 import { hashJsonObject, hashFile } from "./utils/hash";
-import { move } from "./utils/move";
+import { move, type ManifestPaths } from "./utils/move";
+import { isPackageVersion, parsePackageVersion } from "./utils/package-version";
 
 const TYPST_PACKAGES_DIR = {
   linux: () =>
@@ -47,23 +48,136 @@ function getPackageVersion(toml: string): string {
     );
     return "0.0.0";
   }
-  const lines = content.split(/\r?\n/);
-  let inPackageSection = false;
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
-      const section = trimmed.slice(1, -1).trim();
-      inPackageSection = section === "package";
-    } else if (inPackageSection) {
-      const versionRegex = /^\s*version\s*=\s*"(\d+\.\d+\.\d+)"/;
-      const match = trimmed.match(versionRegex);
-      if (match) return match[1];
-    }
+  try {
+    const version = parsePackageVersion(content);
+    if (version !== undefined) return version;
+  } catch (error) {
+    core.warning(
+      `Failed to parse TOML file '${toml}': ${(error as Error).message}. Defaulting to version '0.0.0'.`,
+    );
+    return "0.0.0";
   }
   core.warning(
     `Failed to find version in local package TOML file ${toml}. Package version will be 0.0.0.`,
   );
   return "0.0.0";
+}
+
+/**
+ * Accept only manifest links whose entire resolution stays inside the package.
+ * Relative links must remain valid when the extracted package is moved.
+ */
+function validateManifestSymlink(
+  directory: string,
+  tomlPath: string,
+): ManifestPaths {
+  try {
+    const root = fs.realpathSync.native(directory);
+    let current = root;
+    const pending = [path.basename(tomlPath)];
+    const paths = new Map<string, "directory" | "file" | "symlink">();
+    let links = 0;
+
+    function checkInside(target: string) {
+      const relative = path.relative(root, target);
+      if (
+        relative === ".." ||
+        relative.startsWith(`..${path.sep}`) ||
+        path.isAbsolute(relative)
+      ) {
+        throw new Error("link leaves the package directory");
+      }
+    }
+
+    // Resolve each path component before processing '..'. A directory
+    // symlink may point to a different depth than its apparent location.
+    while (pending.length > 0) {
+      const component = pending.shift()!;
+      if (!component || component === ".") continue;
+      if (component === "..") {
+        current = path.dirname(current);
+        checkInside(current);
+        continue;
+      }
+      const next = path.join(current, component);
+      checkInside(next);
+      const stats = fs.lstatSync(next);
+      if (stats.isSymbolicLink()) {
+        paths.set(path.relative(root, next), "symlink");
+        const target = fs.readlinkSync(next);
+        if (path.posix.isAbsolute(target) || path.win32.parse(target).root) {
+          throw new Error("manifest link must be relative");
+        }
+        if (++links > 40) {
+          throw new Error("too many symbolic links");
+        }
+        pending.unshift(
+          ...target.split(process.platform === "win32" ? /[\\/]/ : "/"),
+        );
+      } else {
+        if (pending.length > 0 && !stats.isDirectory()) {
+          throw new Error("link traverses a non-directory");
+        }
+        paths.set(
+          path.relative(root, next),
+          stats.isDirectory() ? "directory" : "file",
+        );
+        current = next;
+      }
+    }
+    const target = fs.realpathSync.native(tomlPath);
+    checkInside(target);
+    if (
+      !fs.lstatSync(current).isFile() ||
+      path.relative(fs.realpathSync.native(current), target) !== ""
+    ) {
+      throw new Error("link must resolve to a regular file");
+    }
+    return paths;
+  } catch (error) {
+    throw new Error(
+      `Unsafe typst.toml symbolic link: ${(error as Error).message}`,
+    );
+  }
+}
+
+/** Creates a minimal manifest for an archive that does not supply one. */
+function createPackageManifest(
+  directory: string,
+  name: string,
+  versionOverride?: string,
+): string {
+  const version = versionOverride ?? "0.0.0";
+  // Typst resolves package versions using their canonical directory spelling.
+  if (
+    !isPackageVersion(version) ||
+    version.split(".").map(Number).join(".") !== version
+  ) {
+    throw new Error(`Invalid package version '${version}' for ${name}.`);
+  }
+
+  const entrypoint = [`${name}.typ`, "lib.typ"].find((file) =>
+    fs
+      .lstatSync(path.join(directory, file), { throwIfNoEntry: false })
+      ?.isFile(),
+  );
+  if (!entrypoint) {
+    throw new Error(
+      `Cannot create typst.toml for ${name}: expected '${name}.typ' or 'lib.typ' in the ZIP root. Provide a package manifest with the correct entrypoint.`,
+    );
+  }
+
+  const manifest = { package: { name, version, entrypoint } };
+  fs.writeFileSync(
+    path.join(directory, "typst.toml"),
+    toml.stringify(manifest),
+    {
+      encoding: "utf-8",
+      flag: "wx",
+    },
+  );
+  core.info(`Created typst.toml for ${name} at version ${version}.`);
+  return version;
 }
 
 /**
@@ -121,6 +235,19 @@ async function downloadZipPackage(
   url: string,
   versionOverride?: string,
 ) {
+  // Package names become directory names and, for generated manifests, file names.
+  if (
+    name.match(/^[_\p{XID_Start}][\p{XID_Continue}-]*/u)?.[0] !== name ||
+    (process.platform === "win32" &&
+      /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name))
+  ) {
+    throw new Error(`Invalid package name '${name}'.`);
+  }
+  if (versionOverride !== undefined && !isPackageVersion(versionOverride)) {
+    throw new Error(
+      `Invalid package version '${versionOverride}' for ${name}.`,
+    );
+  }
   const packageDir = path.join(packagesDir, name);
   if (!fs.existsSync(packageDir)) {
     fs.mkdirSync(packageDir);
@@ -152,17 +279,26 @@ async function downloadZipPackage(
     });
   });
   if (dirContent.length === 1) {
-    packageResponse = path.join(packageResponse, dirContent[0]);
-    const stats = fs.statSync(packageResponse);
-    if (!stats.isDirectory()) {
-      core.warning(
-        `Expected a directory after extracting package ${name}, but found a file. Check the ZIP archive structure.`,
+    const entry = path.join(packageResponse, dirContent[0]);
+    const stats = fs.lstatSync(entry);
+    if (stats.isDirectory()) {
+      packageResponse = entry;
+    } else if (!stats.isFile() || dirContent[0] === "typst.toml") {
+      throw new Error(
+        `Invalid ZIP archive structure for package ${name}: expected a package directory or source file.`,
       );
-      return;
     }
+    // A regular file at the ZIP root is handled by the same manifest logic
+    // as an archive containing multiple root entries.
   }
-  let tomlPath = path.join(packageResponse, "typst.toml");
-  let packageVersion = getPackageVersion(tomlPath);
+  const tomlPath = path.join(packageResponse, "typst.toml");
+  const manifest = fs.lstatSync(tomlPath, { throwIfNoEntry: false });
+  const manifestPaths = manifest?.isSymbolicLink()
+    ? validateManifestSymlink(packageResponse, tomlPath)
+    : undefined;
+  let packageVersion = manifest
+    ? getPackageVersion(tomlPath)
+    : createPackageManifest(packageResponse, name, versionOverride);
   if (versionOverride) {
     if (versionOverride != packageVersion) {
       const tomlContent = fs.readFileSync(tomlPath, "utf-8");
@@ -177,7 +313,7 @@ async function downloadZipPackage(
       packageVersion = versionOverride;
     }
   }
-  move(packageResponse, path.join(packageDir, packageVersion));
+  move(packageResponse, path.join(packageDir, packageVersion), manifestPaths);
   core.info(`✅ Downloaded ${name} to '${packageDir}'`);
 }
 
@@ -195,8 +331,9 @@ export async function downloadZipLocalPackages(
     return;
   }
   const hash = await hashJsonObject(zipPackages);
+  // Do not restore older cached ZIP installations without generated manifests.
   const localCacheKey = cacheLocalPackages
-    ? `${cacheKeyPrefix}-local-packages-${hash}`
+    ? `${cacheKeyPrefix}-local-packages-v2-${hash}`
     : undefined;
   if (localCacheKey) {
     core.info(`Computed cache key: ${localCacheKey}.`);
