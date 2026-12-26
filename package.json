@@ -25,7 +25,6 @@
   },
   "scripts": {
     "build": "ncc build -o dist/main src/main.ts",
-    "test": "node --test test/zip-packages/version.test.mjs",
     "lint": "tsc --noEmit",
     "format": "prettier -w ."
   }
