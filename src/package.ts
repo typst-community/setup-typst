@@ -11,6 +11,7 @@ import * as toml from "smol-toml";
 
 import { hashJsonObject, hashFile } from "./utils/hash";
 import { move } from "./utils/move";
+import { parsePackageVersion } from "./utils/package-version";
 
 const TYPST_PACKAGES_DIR = {
   linux: () =>
@@ -47,18 +48,14 @@ function getPackageVersion(toml: string): string {
     );
     return "0.0.0";
   }
-  const lines = content.split(/\r?\n/);
-  let inPackageSection = false;
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
-      const section = trimmed.slice(1, -1).trim();
-      inPackageSection = section === "package";
-    } else if (inPackageSection) {
-      const versionRegex = /^\s*version\s*=\s*"(\d+\.\d+\.\d+)"/;
-      const match = trimmed.match(versionRegex);
-      if (match) return match[1];
-    }
+  try {
+    const version = parsePackageVersion(content);
+    if (version !== undefined) return version;
+  } catch (error) {
+    core.warning(
+      `Failed to parse TOML file '${toml}': ${(error as Error).message}. Defaulting to version '0.0.0'.`,
+    );
+    return "0.0.0";
   }
   core.warning(
     `Failed to find version in local package TOML file ${toml}. Package version will be 0.0.0.`,
